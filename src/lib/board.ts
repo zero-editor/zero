@@ -95,7 +95,7 @@ export interface ThreadComment {
 
 export type Ball =
   /** you asked, and nobody has said anything since */
-  | { kind: "asked"; of: string[]; at: string; text: string; thread?: string }
+  | { kind: "asked"; of: string[]; at: string; text: string; thread?: string; /** when it was last asked again */ last?: string }
   /** someone replied to your question and you haven't spoken after them */
   | { kind: "answered"; by: string; at: string; text: string };
 
@@ -175,6 +175,57 @@ export function ballOf(comments: ThreadComment[]): Ball | null {
 /** Whether a ticket is on the board at all with no session on it: unfinished,
  *  and either yours or begun here. The view asks the same question to decide
  *  whose threads are worth fetching. */
+/* ---------- a thread someone actually read ----------
+   `ballOf` is punctuation: a question mark of yours and whether a person
+   spoke after it. It is wrong whenever an agent comments as you, or a
+   question is quoted, or the answer came in a call. A triage session reads
+   the thread itself and says what is still unknown, of whom, since when —
+   and where it has, its reading replaces the guess, including when the
+   reading is "nothing is open here". Only for as long as the ticket has not
+   moved since: a thread with a newer comment is a thread nobody has read. */
+
+export interface Reading {
+  /** what is still not known, in a sentence — null when nothing is open */
+  unknown: string | null;
+  /** who it is waiting on; "you" when it is the reader's own move */
+  on: string[];
+  askedAt: string | null;
+  lastAskedAt: string | null;
+  answeredBy: string | null;
+}
+
+export function readBalls(
+  issues: { id: string; identifier: string; updatedAt: string }[],
+  guessed: Map<string, Ball>,
+  readings: Record<string, Reading>,
+  readAt: string | null,
+): Map<string, Ball> {
+  const out = new Map(guessed);
+  const when = readAt ? Date.parse(readAt) : NaN;
+  if (!Number.isFinite(when)) return out;
+  for (const i of issues) {
+    const r = readings[i.identifier.toUpperCase()];
+    if (!r || Date.parse(i.updatedAt) > when) continue;
+    if (!r.unknown) {
+      out.delete(i.id);
+      continue;
+    }
+    const others = [...new Set(r.on.filter((n) => n.toLowerCase() !== "you").map(person))];
+    const at = r.askedAt ?? r.lastAskedAt ?? readAt!;
+    if (r.on.length > 0 && others.length === 0)
+      out.set(i.id, { kind: "answered", by: r.answeredBy ? person(r.answeredBy) : "someone", at: r.lastAskedAt ?? at, text: r.unknown });
+    else
+      out.set(i.id, {
+        kind: "asked",
+        of: others,
+        at,
+        text: r.unknown,
+        ...(r.lastAskedAt && r.lastAskedAt !== at ? { last: r.lastAskedAt } : {}),
+      });
+  }
+  return out;
+}
+
 export const onBoard = (i: LinearIssue) =>
   !FINISHED.has(i.stateType) && (i.isMine || !!i.local.worktree);
 

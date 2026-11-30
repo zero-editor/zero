@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type LinearIssue } from "./api";
+import { parseAdvice, type Advice, type Reading } from "./board";
 
 /**
  * The brief: what an agent found out about the board's tickets that no API
@@ -47,6 +48,13 @@ export interface Brief {
   themes: Record<string, string>;
   /** identifier → one line on where it stands */
   notes: Record<string, string>;
+  /** identifier → what a session that read the thread says is still open in
+   *  it. Present only for tickets it said so about: a brief written before
+   *  this existed has none, and takes nothing away from the board's own guess */
+  readings: Record<string, Reading>;
+  /** identifier → what to do about it and the words for each move, written
+   *  during triage so a row's card opens already filled in */
+  advice: Record<string, Advice>;
   questions: BriefQuestion[];
 }
 
@@ -68,6 +76,8 @@ export function parseBrief(text: string): Brief | null {
   if (!generatedAt) return null;
   const themes: Record<string, string> = {};
   const notes: Record<string, string> = {};
+  const readings: Record<string, Reading> = {};
+  const advice: Record<string, Advice> = {};
   if (Array.isArray(o.tickets))
     for (const t of o.tickets as Record<string, unknown>[]) {
       const id = str(t?.ticket)?.toUpperCase();
@@ -76,6 +86,18 @@ export function parseBrief(text: string): Brief | null {
       const note = str(t.note);
       if (theme) themes[id] = theme;
       if (note) notes[id] = note;
+      if (Array.isArray(t.options)) {
+        const a = parseAdvice(JSON.stringify({ context: t.context ?? note ?? "", options: t.options, suggested: t.suggested }));
+        if (a) advice[id] = a;
+      }
+      if ("unknown" in t)
+        readings[id] = {
+          unknown: str(t.unknown),
+          on: Array.isArray(t.waitingOn) ? t.waitingOn.map(str).filter((x): x is string => !!x) : [],
+          askedAt: str(t.askedAt),
+          lastAskedAt: str(t.lastAskedAt),
+          answeredBy: str(t.answeredBy),
+        };
     }
   const questions: BriefQuestion[] = [];
   if (Array.isArray(o.questions))
@@ -96,7 +118,7 @@ export function parseBrief(text: string): Brief | null {
         chasedAt: str(q.chasedAt),
       });
     }
-  return { generatedAt, themes, notes, questions };
+  return { generatedAt, themes, notes, readings, advice, questions };
 }
 
 /**
@@ -198,7 +220,7 @@ export function helperRole(statePath: string): string {
 The board in their editor writes what it currently shows to ${statePath} — every ticket of theirs with its status (needs you, running, in review, waiting, blocked, ready), theme, pull request, open question and which agent session is on it, then the decisions list (who should decide what), the board's own "next" suggestions, and the discrepancies the last fact-check found against Fireflies, Slack and Linear, each with its quote and link — all in the words on their screen. A discrepancy is the board being wrong: when one says a question was settled elsewhere, offer to write that answer back to the ticket. When they point at something on the board, that file is what they are looking at. Re-read that file whenever they ask what is going on, before giving any overview, and before recommending what to do next: it changes as they work.
 
 You also keep ${BRIEF_FILE}, which the board draws its themes, per-ticket notes and decisions from. When they ask for a brief or a refresh — or when you learn something that changes it — rewrite it in exactly this shape:
-{ "generatedAt": "<ISO now>", "tickets": [{ "ticket": "MA-123", "theme": "<one or two words>", "note": "<one line: where it stands, what it waits for>" }], "questions": [{ "ticket": "MA-123 or null", "question": "<the decision to make, one sentence>", "owners": ["<who should decide: a first name, several if it takes them together, or \"you\">"], "source": "linear | slack | fireflies", "url": "<link or null>", "at": "<ISO date asked or null>", "answer": "<what came back, if answered and not acted on, else null>", "chasedAt": "<ISO date it was last asked again, or null>" }] }
+{ "generatedAt": "<ISO now>", "tickets": [{ "ticket": "MA-123", "theme": "<one or two words, shared by several tickets — few themes>", "note": "<one line: where it stands>", "unknown": "<the one thing still not known or decided that holds it up, one sentence — or null when nothing is open>", "waitingOn": ["<first names of who has to answer it; \\"you\\" when it is mine>"], "askedAt": "<ISO date it was first asked, or null>", "lastAskedAt": "<ISO date it was most recently asked or chased, or null>", "answeredBy": "<who answered, when it is now mine to act on, else null>", "context": "<at most two sentences and 40 words: what it is stuck on right now and who has the ball>", "options": [{ "label": "<2-4 words>", "why": "<one short sentence: when this is the right move>", "reply": "<the comment to post for this move, as me, ready to send — or an empty string>" }], "suggested": <index of the option you would take> }], "questions": [{ "ticket": "MA-123 or null", "question": "<the decision to make, one sentence>", "owners": ["<who should decide: a first name, several if it takes them together, or \"you\">"], "source": "linear | slack | fireflies", "url": "<link or null>", "at": "<ISO date asked or null>", "answer": "<what came back, if answered and not acted on, else null>", "chasedAt": "<ISO date it was last asked again, or null>" }] }
 
 Use everything you have: Linear, and Slack and Fireflies when connected, for decisions, answers and what was said in calls; the repositories and added folders for skills, runbooks and who owns what; your memory for this project.
 
@@ -394,6 +416,10 @@ export interface TriageAction {
   people: string[];
   /** when the thing it chases was first asked */
   since: string | null;
+  /** when it was most recently asked or chased */
+  lastAsked: string | null;
+  /** what is still not known — the thing this move exists to settle */
+  unknown: string | null;
   /** a comment to post on `ticket`, ready to send. When present, approving
    *  the action posts it. */
   comment: string | null;
@@ -439,6 +465,8 @@ export function parseTriage(text: string): Triage | null {
         url: str(a.url),
         people: Array.isArray(a.people) ? a.people.map(str).filter((x): x is string => !!x) : [],
         since: str(a.since),
+        lastAsked: str(a.lastAsked),
+        unknown: str(a.unknown),
         comment,
         change,
         done: a.done === true,
@@ -470,6 +498,8 @@ Then write ${TRIAGE_FILE} as JSON, exactly this shape:
       "url": "<link to the comment, Slack message, meeting or pull request it rests on, or null>",
       "people": ["<first names of who it is addressed to or waiting on>"],
       "since": "<ISO date the thing was first asked or went stale, or null>",
+      "lastAsked": "<ISO date it was most recently asked or chased — the same as since when it was asked once — or null>",
+      "unknown": "<what is still not known or decided, one plain sentence — the thing this move settles. null when nothing is unknown, e.g. a merge>",
       "comment": "<if the move is a comment on the ticket: the exact text, ready to post, written as me, @mentioning who should act. Otherwise null>",
       "change": "<if the move is anything else — rename, close, mark duplicate, link as blocking, file a new ticket, edit a description, merge a PR: the exact change. Otherwise null>",
       "done": false
@@ -485,7 +515,7 @@ Groups:
 
 Rules: one action is one move. An action may have a comment, a change, or both. Never invent a fact, a reason or a decision — if the thread does not say enough to choose, make the action the question that would settle it. Every action that rests on something said elsewhere has its link. Use sequential ids. Leave out tickets where the right move is to do nothing.
 
-Also write ${BRIEF_FILE}, which the board draws themes and per-ticket notes from: { "generatedAt": "<ISO now>", "tickets": [{ "ticket": "MA-123", "theme": "<one or two words, shared by several tickets — few themes>", "note": "<one line: where it stands>" }], "questions": [] }
+Also write ${BRIEF_FILE}, which the board draws themes and per-ticket notes from: { "generatedAt": "<ISO now>", "tickets": [{ "ticket": "MA-123", "theme": "<one or two words, shared by several tickets — few themes>", "note": "<one line: where it stands>", "unknown": "<the one thing still not known or decided that holds it up, one sentence — or null when nothing is open>", "waitingOn": ["<first names of who has to answer it; \"you\" when it is mine>"], "askedAt": "<ISO date it was first asked, or null>", "lastAskedAt": "<ISO date it was most recently asked or chased, or null>", "answeredBy": "<who answered, when it is now mine to act on, else null>", "context": "<at most two sentences and 40 words: what it is stuck on right now and who has the ball>", "options": [{ "label": "<2-4 words>", "why": "<one short sentence: when this is the right move>", "reply": "<the comment to post for this move, as me, ready to send — or an empty string>" }], "suggested": <index of the option you would take> }], "questions": [] } — one entry for every in-flight ticket you read, with "unknown" always present (null when nothing is open): the board shows who it is waiting on and since when from this, in place of its own guess. Give each two or three "options" that are really different moves (ask again, decide it myself and say so, ask someone else, reply and proceed, close it out) — the card for the ticket opens on these, so nobody waits for the thread to be read twice.
 
 When both files are written, tell me in three lines: how many actions per group, and which sources you could not read. Then wait. I approve on the board; when I send you item numbers, carry out exactly those "change" entries, set "done": true on each in ${TRIAGE_FILE}, and tell me what changed.`;
 }

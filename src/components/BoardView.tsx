@@ -9,6 +9,7 @@ import {
   onBoard,
   parseAdvice,
   person,
+  readBalls,
   suggest,
   type Advice,
   paneName,
@@ -200,7 +201,7 @@ function useBalls(root: string, issues: LinearIssue[], on: boolean): Map<string,
 
 /** how many of them said something, so a fresh map isn't a fresh board */
 const ballsKey = (m: Map<string, Ball>) =>
-  [...m].map(([id, b]) => `${id}:${b.kind}:${b.at}`).join(" ");
+  [...m].map(([id, b]) => `${id}:${b.kind}:${b.at}:${b.text}`).join(" ");
 
 /* ---------- advice, per ticket ----------
    Asked for when a row is picked and kept until the ticket changes — a
@@ -316,7 +317,16 @@ export function BoardView({
   );
 
   const brief = useBrief(root, visible);
-  const threads = useBalls(root, issues, visible);
+  const guessed = useBalls(root, issues, visible);
+  const guessedKey = ballsKey(guessed);
+  // where a session has read the thread, its reading — what is unknown, of
+  // whom, since when — stands in for the guess from punctuation
+  const threads = useMemo(
+    () => readBalls(issues, guessed, brief?.readings ?? {}, brief?.generatedAt ?? null),
+    // `guessed` is `guessedKey` spelled out
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [issues, guessedKey, brief],
+  );
   const threadsKey = ballsKey(threads);
   const rows = useMemo(
     () => buildBoard(issues, panes, root, threads, brief?.themes),
@@ -425,7 +435,7 @@ export function BoardView({
         r.pr && `PR #${r.pr.number} ${r.pr.hasConflicts ? "conflicts" : r.pr.status}`,
         r.reason && `label: ${r.reason}`,
         r.ball?.kind === "asked" &&
-          `open question to ${r.ball.of.join(", ") || "nobody named"} since ${r.ball.at.slice(0, 10)}: ${r.ball.text}`,
+          `open question to ${r.ball.of.join(", ") || "nobody named"} since ${r.ball.at.slice(0, 10)}${r.ball.last ? `, last asked ${r.ball.last.slice(0, 10)}` : ""}: ${r.ball.text}`,
         r.ball?.kind === "answered" &&
           `answered by ${r.ball.by} on ${r.ball.at.slice(0, 10)}, not yet acted on: ${r.ball.text}`,
         r.panes.length > 0 &&
@@ -596,7 +606,12 @@ For each: first check whether it has already been fixed — read the ticket. The
       setActing((p) => ({ ...p, [k]: String(e) }));
     }
   };
+  /** which group's "approve all" has been pressed once. The first press says
+   *  what the second will do — several comments under your name is not a
+   *  thing to do by brushing a button. */
+  const [armed, setArmed] = useState<string | null>(null);
   const approveAll = async (list: TriageAction[]) => {
+    setArmed(null);
     for (const a of list) await approve(a);
   };
   /** Hand the queued changes to the session: pasted at its prompt, for the
@@ -615,7 +630,15 @@ For each: first check whether it has already been fixed — read the ticket. The
   /** whether the words in the box are the person's own yet — a suggestion
    *  that arrives late may replace a template, never something typed */
   const [typed, setTyped] = useState(false);
-  const advised = useAdvice(root, pickedRow?.issue ?? null);
+  // what triage already wrote about this ticket, for as long as the thread
+  // has not moved since — the card opens filled in. Only a ticket triage
+  // never read, or one that changed after, is read again on the spot.
+  const written =
+    pickedRow?.issue && pickedRow.ident && brief && Date.parse(pickedRow.issue.updatedAt) <= Date.parse(brief.generatedAt)
+      ? (brief.advice[pickedRow.ident] ?? null)
+      : null;
+  const asked = useAdvice(root, written ? null : (pickedRow?.issue ?? null));
+  const advised = written ?? asked;
   const advisedFor = pickedRow?.issue ? `${pickedRow.issue.id}@${pickedRow.issue.updatedAt}` : "";
   useEffect(() => {
     if (typed || !advised || typeof advised === "string") return;
@@ -624,6 +647,19 @@ For each: first check whether it has already been fixed — read the ticket. The
     // when the advice for this ticket lands, and not on every keystroke
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [advisedFor, advised]);
+  // Escape closes what a click opened: the queue line first, then the card.
+  // Only while something is open, so the key is left alone otherwise.
+  useEffect(() => {
+    if (!visible || (!openAct && !picked)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (openAct) setOpenAct(null);
+      else setPicked(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [visible, openAct, picked]);
   const [sending, setSending] = useState<"idle" | "busy" | "sent" | string>("idle");
   const pick = (r: BoardRow) => {
     setPicked(r.key);
@@ -685,7 +721,7 @@ For each: first check whether it has already been fixed — read the ticket. The
     // label, then the thread — who was asked, or who answered, and how long ago
     const said = r.ball
       ? r.ball.kind === "asked"
-        ? `asked ${r.ball.of.map((n) => `${n} `).join("")}· ${age(r.ball.at)}`
+        ? `asked ${r.ball.of.map((n) => `${n} `).join("")}· ${age(r.ball.at)}${r.ball.last ? ` · again ${age(r.ball.last)}` : ""}`
         : `${r.ball.by} answered · ${age(r.ball.at)}`
       : null;
     // with nothing of its own to say, the row says what the brief said of it
@@ -696,7 +732,7 @@ For each: first check whether it has already been fixed — read the ticket. The
     return (
       <div
         key={`${r.key}`}
-        className={`bd-row ${r.bucket} ${r.unread ? "unread" : ""} ${picked === r.key ? "picked" : ""}`}
+        className={`bd-row ${r.bucket} ${r.unread ? "unread" : ""} ${picked === r.key ? "picked" : ""} ${by === "questions" ? "asks" : ""}`}
         onClick={(e) => rowClick(e, r)}
       >
         <span className="bd-mark">
@@ -728,21 +764,20 @@ For each: first check whether it has already been fixed — read the ticket. The
           {/* cut by question, the row is the question: what was asked, or
               what came back. Otherwise the ticket — and a ticket Linear
               didn't send is still a session, and the session has a name */}
-          {by === "questions" && r.ball ? r.ball.text : (i?.title ?? pane?.name ?? "")}
+          {by === "questions" && r.ball
+            ? // the heading already says who: the mentions and the markdown
+              // around the question are noise in front of it
+              r.ball.text.replace(/^(@\S+\s+)+/, "").replace(/\*\*/g, "")
+            : (i?.title ?? pane?.name ?? "")}
+          {by === "questions" && i && <span className="bd-under">{i.title}</span>}
         </button>
         {by === "status"
           ? i?.project && <span className="bd-project">{i.project}</span>
-          : by === "questions" && <span className="bd-project">{i?.title}</span>}
+          : null}
         {note && (
           <span
             className={`bd-note ${r.ball?.kind ?? ""}`}
-            title={
-              r.ball?.kind === "asked"
-                ? "your last question on this ticket has no reply from a person yet"
-                : r.ball?.kind === "answered"
-                  ? "someone replied to your question and you haven't commented since"
-                  : "a label on the ticket"
-            }
+            title={r.ball ? `${r.ball.kind === "asked" ? "still unknown" : "yours to act on"}: ${r.ball.text}` : "a label on the ticket"}
           >
             {note}
           </span>
@@ -789,13 +824,38 @@ For each: first check whether it has already been fixed — read the ticket. The
     .map((a) => a.since!)
     .sort()[0];
 
-  /* ---------- one line of the queue ---------- */
+  /* ---------- one line of the queue ----------
+     A proposed line says, without being opened, the three things approving
+     it turns on: what is still unknown, the words that will be posted, and
+     the change Claude would make. Each has its name in the gutter under the
+     identifier, so a column of them reads down as a list of consequences. */
+  const does = (a: TriageAction) =>
+    a.comment && a.change ? "post + approve" : a.comment ? "post" : a.change ? "approve" : "got it";
+  const became = (a: TriageAction, st: string) =>
+    st === "done"
+      ? "done by claude"
+      : st === "skipped"
+        ? "skipped"
+        : st === "sent"
+          ? queued.includes(a.id)
+            ? `${a.comment ? "posted · " : ""}change not handed over yet`
+            : `${a.comment ? "posted · " : ""}change with claude`
+          : a.comment
+            ? `posted on ${a.ticket ?? "the ticket"}`
+            : "noted";
   const actionRow = (a: TriageAction) => {
     const k = actKey(a);
     const st = stateOf(a);
     const open = openAct === k;
     const body = edits[k] ?? a.comment ?? "";
     const err = acting[k] && acting[k] !== "busy" ? acting[k] : null;
+    const asked = [
+      a.people.join(", "),
+      a.since && `asked ${age(a.since)}`,
+      a.lastAsked && a.lastAsked !== a.since && `again ${age(a.lastAsked)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
     return (
       <div key={k} className={`bd-act ${st} ${open ? "open" : ""}`}>
         <div
@@ -823,59 +883,108 @@ For each: first check whether it has already been fixed — read the ticket. The
           <button className="bd-title" title={a.why}>
             {a.title}
           </button>
-          <span className="bd-project">
-            {st !== "proposed"
-              ? st === "sent"
-                ? "approved · for claude"
-                : st
-              : [a.people.join(", "), a.since && age(a.since)].filter(Boolean).join(" · ")}
+          <span
+            className="bd-project"
+            title={
+              st === "proposed"
+                ? [a.since && `first asked ${a.since.slice(0, 10)}`, a.lastAsked && `last asked ${a.lastAsked.slice(0, 10)}`]
+                    .filter(Boolean)
+                    .join(" · ") || undefined
+                : undefined
+            }
+          >
+            {st !== "proposed" ? became(a, st) : asked}
           </span>
           {st === "proposed" ? (
             <span className="bd-acts">
-              <button className="bd-cut" onClick={() => mark([k], "skipped")}>
+              <button className="bd-cut" onClick={() => mark([k], "skipped")} title="leave it — nothing is posted or changed">
                 skip
               </button>
-              <button className="bd-cut on" disabled={acting[k] === "busy"} onClick={() => void approve(a)}>
-                {acting[k] === "busy" ? "posting…" : a.comment && !a.change ? "post" : "approve"}
+              <button
+                className="bd-cut on"
+                disabled={acting[k] === "busy"}
+                onClick={() => void approve(a)}
+                title={[
+                  a.comment && `posts the comment below on ${a.ticket ?? "the ticket"} now, as you`,
+                  a.change && "queues the change for Claude — nothing changes until you hand it over",
+                  !a.comment && !a.change && "nothing to post or change — takes it off the queue",
+                ]
+                  .filter(Boolean)
+                  .join("; ")}
+              >
+                {acting[k] === "busy" ? "posting…" : does(a)}
               </button>
             </span>
           ) : (
             !a.done && (
               <span className="bd-acts">
-                <button className="bd-cut" onClick={() => mark([k], null)} title="put it back in the queue">
+                <button className="bd-cut" onClick={() => mark([k], null)} title="put it back in the queue — a comment already posted stays posted">
                   undo
                 </button>
               </span>
             )
           )}
         </div>
-        {open && (
-          <div className="bd-act-body">
-            {a.why && (
-              <p className="bd-card-text">
-                {a.why}{" "}
-                {a.url && (
-                  <button className="bd-cut" onClick={() => void api.openUrl(a.url!)}>
-                    source
-                  </button>
-                )}
-              </p>
+        {(st === "proposed" || open) && (a.unknown || a.comment !== null || a.change || (open && a.why)) && (
+          <dl className="bd-plan">
+            {open && a.why && (
+              <>
+                <dt>why</dt>
+                <dd>
+                  {a.why}{" "}
+                  {a.url && (
+                    <button className="bd-cut" onClick={() => void api.openUrl(a.url!)}>
+                      source
+                    </button>
+                  )}
+                </dd>
+              </>
+            )}
+            {a.unknown && (
+              <>
+                <dt>unknown</dt>
+                <dd>{a.unknown}</dd>
+              </>
             )}
             {a.comment !== null && (
-              <textarea
-                className="bd-say"
-                rows={4}
-                value={body}
-                disabled={st !== "proposed"}
-                onChange={(e) => setEdits((p) => ({ ...p, [k]: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && e.metaKey) void approve(a);
-                }}
-              />
+              <>
+                <dt>{st === "proposed" ? "will post" : st === "skipped" ? "not posted" : "posted"}</dt>
+                <dd>
+                  {open && st === "proposed" ? (
+                    <textarea
+                      className="bd-say"
+                      rows={4}
+                      value={body}
+                      onChange={(e) => setEdits((p) => ({ ...p, [k]: e.target.value }))}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && e.metaKey) void approve(a);
+                      }}
+                    />
+                  ) : (
+                    <button
+                      className={`bd-words ${open ? "" : "clamp"}`}
+                      onClick={() => setOpenAct(open ? null : k)}
+                      title={st === "proposed" ? "click to edit before posting" : undefined}
+                    >
+                      {body}
+                    </button>
+                  )}
+                </dd>
+              </>
             )}
-            {a.change && <p className="bd-card-quote">{a.change}</p>}
-            {err && <p className="bd-card-label error">{err}</p>}
-          </div>
+            {a.change && (
+              <>
+                <dt>claude will</dt>
+                <dd>{a.change}</dd>
+              </>
+            )}
+            {err && (
+              <>
+                <dt className="error">failed</dt>
+                <dd className="error">{err}</dd>
+              </>
+            )}
+          </dl>
         )}
       </div>
     );
@@ -1067,7 +1176,8 @@ For each: first check whether it has already been fixed — read the ticket. The
       )}
       {by === "triage" && queued.length > 0 && (
         <p className="bd-hint">
-          {queued.length} approved change{queued.length === 1 ? "" : "s"} for Claude to carry out ·{" "}
+          {queued.length} approved change{queued.length === 1 ? "" : "s"} not made yet — handing over pastes
+          {queued.length === 1 ? " it" : " them"} at Claude's prompt for you to send ·{" "}
           <button className="bd-cut on" onClick={() => void sendQueued()}>
             hand over
           </button>
@@ -1086,15 +1196,35 @@ For each: first check whether it has already been fixed — read the ticket. The
                 <span className="bd-count">
                   {open.length} · {g.hint}
                 </span>
-                {open.length > 1 && (
-                  <button
-                    className="bd-cut bd-clear"
-                    onClick={() => void approveAll(open)}
-                    title="approve every line still proposed in this group — comments are posted now, as you"
-                  >
-                    approve all {open.length}
-                  </button>
-                )}
+                {open.length > 1 &&
+                  (() => {
+                    const posts = open.filter((a) => a.comment && a.ticket).length;
+                    const changes = open.filter((a) => a.change).length;
+                    const what =
+                      [
+                        posts > 0 && `post ${posts} comment${posts === 1 ? "" : "s"} as you`,
+                        changes > 0 && `queue ${changes} change${changes === 1 ? "" : "s"} for claude`,
+                      ]
+                        .filter(Boolean)
+                        .join(" + ") || `clear ${open.length}`;
+                    return armed === g.id ? (
+                      <button
+                        className="bd-cut on bd-clear"
+                        onClick={() => void approveAll(open)}
+                        onMouseLeave={() => setArmed(null)}
+                      >
+                        {what} — confirm
+                      </button>
+                    ) : (
+                      <button
+                        className="bd-cut bd-clear"
+                        onClick={() => setArmed(g.id)}
+                        title={`${what} — asks once more before it does`}
+                      >
+                        approve all {open.length}
+                      </button>
+                    );
+                  })()}
               </h2>
               {/* what is still to do, then what was done, so the queue empties upward */}
               {[...open, ...all.filter((a) => stateOf(a) !== "proposed")].map(actionRow)}

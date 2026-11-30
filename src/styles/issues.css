@@ -1586,12 +1586,39 @@ button.li-mark:hover {
   display: flex;
   justify-content: flex-end;
   gap: 12px;
-  width: 104px;
+  width: 124px;
+  white-space: nowrap;
   font-size: 11px;
 }
 
 .bd-act .bd-title {
   color: var(--text);
+}
+
+/* a queue line's title is a sentence, so it wraps rather than running the
+   width of the pane or losing its end to an ellipsis */
+.bd-act > .bd-row {
+  height: auto;
+  min-height: 26px;
+  align-items: baseline;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.bd-act > .bd-row .bd-title {
+  flex: 0 1 62ch;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.bd-act > .bd-row .bd-project {
+  margin-left: auto;
+}
+
+/* a dot has no baseline: it sits beside the first line of the title */
+.bd-act > .bd-row .bd-mark {
+  align-self: flex-start;
+  margin-top: 4px;
 }
 
 .bd-act:not(.proposed) .bd-title,
@@ -1603,15 +1630,122 @@ button.li-mark:hover {
   background: var(--bg-raised);
 }
 
-.bd-act-body {
-  padding: 6px 8px 10px 96px;
+/* what approving a line turns on, under the line: the name of each
+   consequence in the gutter beneath the identifier, its words under the
+   title. Quiet, because the title is still the row — but there without a
+   click, since "post" is only safe to press with the words in sight. */
+.bd-plan {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 2px 8px;
+  margin: 0 0 8px;
+  padding: 0 120px 0 34px;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
-.bd-act-body .bd-card-text {
-  min-height: 0;
-  margin-top: 0;
+.bd-plan dt {
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.bd-plan dd {
+  margin: 0;
+  min-width: 0;
+  /* a measure, not the pane: on a wide board these were single lines a
+     metre long, and a comment is read, not scanned */
+  max-width: 62ch;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bd-plan .error {
+  color: var(--red);
+}
+
+.bd-plan button {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bd-words {
+  display: block;
+  width: 100%;
+  padding: 0;
+  text-align: left;
+  white-space: pre-wrap;
+  color: var(--text);
+}
+
+.bd-words.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  overflow: hidden;
+}
+
+.bd-act:not(.proposed) .bd-words {
+  color: var(--text-dim);
+}
+
+.bd-plan .bd-say {
+  margin: 0 0 4px;
+}
+
+.bd-act .bd-project {
+  max-width: 280px;
+}
+
+@container (max-width: 440px) {
+  .bd-plan {
+    padding-right: 8px;
+  }
 }
 
 .bd-hint .bd-cut {
   font-size: inherit;
+}
+
+/* ─── a question as a row ──────────────────────────────────────────────────
+   Cut by who owes an answer, the row is the question, and a question is a
+   sentence: it wraps at a reading measure instead of running the pane's
+   width and pushing who-and-when off its edge. The ticket it belongs to is
+   one quiet line under it. */
+.bd-row.asks {
+  height: auto;
+  min-height: 26px;
+  align-items: flex-start;
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.bd-row.asks .bd-mark {
+  margin-top: 4px;
+}
+
+.bd-row.asks .bd-title {
+  flex: 0 1 62ch;
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.bd-under {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.bd-row.asks .bd-note {
+  margin-left: auto;
+}
+
+.bd-row.asks .bd-pr,
+.bd-row.asks .bd-who {
+  display: none;
 }

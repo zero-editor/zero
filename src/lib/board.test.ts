@@ -7,9 +7,12 @@ import {
   nudgeDraft,
   paneName,
   parseAdvice,
+  readBalls,
   refsIn,
   suggest,
+  type Ball,
   type BoardPane,
+  type Reading,
   type ThreadComment,
 } from "./board";
 import type { LinearIssue } from "./api";
@@ -363,6 +366,38 @@ eq(age("2026-11-30T11:15:00.000Z", NOW), "45m", "minutes");
 eq(age("2026-11-30T03:00:00.000Z", NOW), "9h", "hours");
 eq(age("2026-11-26T12:00:00.000Z", NOW), "4d", "days");
 eq(age("2026-11-01T12:00:00.000Z", NOW), "4w", "weeks");
+
+{
+  const iss = [
+    { id: "a", identifier: "MA-1", updatedAt: "2026-11-20T00:00:00.000Z" },
+    { id: "b", identifier: "MA-2", updatedAt: "2026-11-20T00:00:00.000Z" },
+    { id: "c", identifier: "MA-3", updatedAt: "2026-11-29T00:00:00.000Z" },
+    { id: "d", identifier: "MA-4", updatedAt: "2026-11-20T00:00:00.000Z" },
+  ];
+  const guess = (id: string): Ball => ({ kind: "asked", of: [], at: "2026-11-01", text: `guess ${id}?` });
+  const guessed = new Map<string, Ball>([["a", guess("a")], ["b", guess("b")], ["c", guess("c")]]);
+  const rd = (r: Partial<Reading>): Reading => ({ unknown: null, on: [], askedAt: null, lastAskedAt: null, answeredBy: null, ...r });
+  const got = readBalls(
+    iss,
+    guessed,
+    {
+      "MA-1": rd({ unknown: "which locales ship first", on: ["tai"], askedAt: "2026-11-10", lastAskedAt: "2026-11-24" }),
+      "MA-2": rd({}),
+      "MA-3": rd({ unknown: "x", on: ["Tai"] }),
+      "MA-4": rd({ unknown: "merge or wait", on: ["you"], answeredBy: "erika", lastAskedAt: "2026-11-22" }),
+    },
+    "2026-11-25T00:00:00.000Z",
+  );
+  eq(
+    got.get("a"),
+    { kind: "asked", of: ["Tai"], at: "2026-11-10", text: "which locales ship first", last: "2026-11-24" },
+    "a reading replaces the guess, with first and last asked",
+  );
+  eq(got.has("b"), false, "read and nothing open: the guess is dropped");
+  eq(got.get("c"), guess("c"), "the ticket moved since it was read: the guess stands");
+  eq(got.get("d"), { kind: "answered", by: "Erika", at: "2026-11-22", text: "merge or wait" }, "waiting on you");
+  eq(readBalls(iss, guessed, {}, null).size, 3, "no reading at all changes nothing");
+}
 
 if (failed) throw new Error(`${failed} failing`);
 console.log("board: all tests passed");
