@@ -5,6 +5,7 @@ import { ImageDiffView } from "./ImageDiffView";
 import { FileView } from "./FileView";
 import { ImageView } from "./ImageView";
 import { IssueView } from "./IssueView";
+import { BOARD_GLYPH, BoardView } from "./BoardView";
 import type { IssueLinks } from "../lib/noteLive";
 import { MemoDraft, MemoThread } from "./MemoThread";
 import { NewFileView } from "./NewFileView";
@@ -29,6 +30,8 @@ const ISSUE_GLYPH = (
   </svg>
 );
 
+const BOARD = "board";
+
 /** what a draft memo's tab and breadcrumb call it, before it is anything */
 const NEW_MEMO = "new memo";
 
@@ -48,6 +51,7 @@ function viewLabel(v: View, memos: Memos): string {
   // heading; a tab strip full of "adapt-1: Kraken funding read 404s, so…" is a
   // tab strip you can't scan.
   if (v.kind === "issue") return v.identifier;
+  if (v.kind === "board") return BOARD;
   const p = v.kind === "diff" ? v.relPath : v.absPath;
   return p.split("/").pop() ?? p;
 }
@@ -62,13 +66,14 @@ function viewAbs(v: View, root: string): string {
   // identifier is what it is called everywhere else; `viewFile` below is what
   // stops anything trying to open it.
   if (v.kind === "issue") return v.identifier;
+  if (v.kind === "board") return BOARD;
   return v.kind === "diff" ? `${v.worktree}/${v.relPath}` : v.absPath;
 }
 
 /** the file a view is of, and null for the one kind that isn't on disk yet —
  *  an untitled buffer has a name but nowhere to be revealed */
 function viewFile(v: View, root: string): string | null {
-  return v.kind === "new" || v.kind === "memo-new" || v.kind === "issue"
+  return v.kind === "new" || v.kind === "memo-new" || v.kind === "issue" || v.kind === "board"
     ? null
     : viewAbs(v, root);
 }
@@ -76,7 +81,7 @@ function viewFile(v: View, root: string): string | null {
 // path shown in the breadcrumb: relative to the project when it lives inside it
 function viewPath(v: View, root: string): string {
   const abs = viewAbs(v, root);
-  if (v.kind === "new" || v.kind === "memo-new" || v.kind === "issue") return abs;
+  if (v.kind === "new" || v.kind === "memo-new" || v.kind === "issue" || v.kind === "board") return abs;
   if (abs.startsWith(root + "/")) return abs.slice(root.length + 1);
   // A linked worktree sits beside the project rather than inside it, so the
   // rule above misses it and the whole home path comes back — half of which is
@@ -353,6 +358,8 @@ export function EditorPane({
                     which is the one mark in the app that already means this. */}
                 {v.kind === "issue" ? (
                   <span className="file-icon issue-tab-icon">{ISSUE_GLYPH}</span>
+                ) : v.kind === "board" ? (
+                  <span className="file-icon issue-tab-icon">{BOARD_GLYPH(12)}</span>
                 ) : (
                   <FileIconSpan name={viewPath(v, root).split("/").pop() ?? ""} />
                 )}
@@ -446,6 +453,13 @@ export function EditorPane({
                   root={root}
                   id={v.id}
                   identifier={v.identifier}
+                  visible={i === activeView}
+                  onOpenTerminalOn={onOpenTerminalOn}
+                  issues={issues}
+                />
+              ) : v.kind === "board" ? (
+                <BoardView
+                  root={root}
                   visible={i === activeView}
                   onOpenTerminalOn={onOpenTerminalOn}
                   issues={issues}

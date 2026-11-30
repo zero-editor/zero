@@ -11,6 +11,7 @@ import {
   SIDEBAR,
   collectRects,
   evenSizes,
+  hasLeaf,
   isEditorPane,
   isTerm,
   leafIds,
@@ -44,6 +45,9 @@ import { api } from "../lib/api";
 import { useIssueKeys } from "../lib/issueKeys";
 import type { IssueLinks } from "../lib/noteLive";
 import { goToNoteEnd } from "../lib/notes";
+import { onOpenHelper, onRevealPane } from "../lib/paneInfo";
+import { pasteKeys } from "../lib/issuePrompt";
+import { focusTerm } from "../lib/termFocus";
 
 export type View =
   // `staged` picks which of git's two diffs this is: HEAD→index when set, and
@@ -79,7 +83,11 @@ export type View =
   // uuid the API wants because the tab has to be able to say ECL-99 before the
   // fetch that would tell it that comes back — a tab restored from a session
   // draws before the network does.
-  | { kind: "issue"; key: string; id: string; identifier: string };
+  | { kind: "issue"; key: string; id: string; identifier: string }
+  // The board: this project's workstreams — tickets, pull requests and the
+  // agent sessions on them — as one list. One per project, so the key is the
+  // whole identity; what it shows is read live and nothing of it is stored.
+  | { kind: "board"; key: string };
 
 const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), max);
 
@@ -274,6 +282,33 @@ export const Workspace = memo(function Workspace({
       setTerminalVisible(true);
       tree.newTerminal("claude /login");
     }
+  );
+
+  // The board's helper: one per project, to the right of the pane the board
+  // is in. Asked for again while it is still open, it comes forward rather
+  // than starting a second — the point of it is the one conversation that
+  // knows what has been going on.
+  useEffect(
+    () =>
+      onOpenHelper((root, boot, say) => {
+        if (root !== project.root) return;
+        const key = `zero-board-helper:${root}`;
+        const had = localStorage.getItem(key);
+        setTerminalVisible(true);
+        if (had && hasLeaf(treeRef.current.root, had)) {
+          treeRef.current.setFocused(had);
+          if (say) void api.ptyWrite(had, pasteKeys(say)).catch(() => {});
+          requestAnimationFrame(() => focusTerm(had));
+          return;
+        }
+        const id = treeRef.current.newTerminal(boot, { id: currentPaneRef.current, side: "right" });
+        try {
+          localStorage.setItem(key, id);
+        } catch {
+          // it will simply open a second one next time
+        }
+      }),
+    [project.root]
   );
 
   /** A terminal opened to run something — the Issues panel's run buttons, and
@@ -948,6 +983,11 @@ export const Workspace = memo(function Workspace({
         e.preventDefault();
         setTerminalVisible(true);
         tree.newTerminal();
+      } else if (meta && e.shiftKey && !e.altKey && e.code === "KeyB") {
+        // the board — the same tab its rail icon opens, or that tab brought
+        // forward if it is already open somewhere
+        e.preventDefault();
+        openView({ kind: "board", key: "board" });
       } else if (meta && e.altKey && !e.shiftKey && e.code === "KeyN") {
         // The project's scratch note, opened at the end of whatever is already
         // in it — one note per project rather than one per press, because a
@@ -1008,6 +1048,20 @@ export const Workspace = memo(function Workspace({
   const docPanesRef = useStateRef(docPanes);
   const paneIdsRef = useStateRef(paneIds);
   const treeRef = useStateRef(tree);
+  // A row on the board is a way back to its session (lib/paneInfo). Every
+  // mounted workspace hears the ask and only the one holding the pane
+  // answers: the terminals come back if they were hidden, the pane takes the
+  // focus, and the keyboard follows once it has been laid out to receive it.
+  useEffect(
+    () =>
+      onRevealPane((id) => {
+        if (!hasLeaf(treeRef.current.root, id)) return;
+        setTerminalVisible(true);
+        treeRef.current.setFocused(id);
+        requestAnimationFrame(() => focusTerm(id));
+      }),
+    []
+  );
   const currentPaneRef = useStateRef(currentPane);
   const lastClosedProjectRef = useStateRef(lastClosedProject);
   // and one for the memos, for a stronger version of the same reason: this

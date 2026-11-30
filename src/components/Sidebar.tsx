@@ -3,6 +3,7 @@ import { LINEAR_PATH } from "./Avatar";
 import type { Project } from "../App";
 import type { View } from "./Workspace";
 import { IssuesPanel } from "./IssuesPanel";
+import { BOARD_GLYPH } from "./BoardView";
 import { WorktreePanel } from "./WorktreePanel";
 import { FileTree, type Reveal } from "./FileTree";
 import { SearchPanel } from "./SearchPanel";
@@ -255,6 +256,19 @@ export function Sidebar({
             }
           >
             {NOTE}
+          </button>
+        )}
+        {/* The board, the same kind of entry as the note above it: it opens
+            a document, so nothing here stays pressed. Offered with Linear
+            because tickets are half of what it joins — without them it is a
+            list of terminals you can already see. */}
+        {linear && (
+          <button
+            className="sidebar-tab"
+            title="board (⌘⇧B)"
+            onClick={() => onOpenView({ kind: "board", key: "board" })}
+          >
+            {BOARD_GLYPH(16)}
           </button>
         )}
         {collapsed ? (

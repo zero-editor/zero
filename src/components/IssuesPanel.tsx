@@ -42,6 +42,11 @@ const issueCache = new Map<string, {
   awaySince: number | null;
 }>();
 
+/** The panel's last answer for a project, for the board to draw from before
+ *  its own fetch comes back — the two show the same issues, and a board that
+ *  opened blank beside a sidebar already listing them would look broken. */
+export const cachedIssues = (root: string): LinearIssue[] | undefined => issueCache.get(root)?.issues;
+
 // An empty workspace has no server timestamp yet. Starting at the epoch keeps
 // the first new issue discoverable without trusting this machine's clock.
 const newestUpdate = (issues: LinearIssue[], since = "1970-01-01T00:00:00.000Z") =>

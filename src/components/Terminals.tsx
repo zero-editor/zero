@@ -8,6 +8,7 @@ import { getSettings, onSettingsChange, resolvedAppearance, useSettings } from "
 import { ptyBus } from "../lib/ptyBus";
 import { forgetTerm, setFocusedTerm } from "../lib/termFocus";
 import { titleState, useAgentPanes } from "../lib/agentStatus";
+import { registerPane, setPaneAgents, setPaneTitle } from "../lib/paneInfo";
 import { watchFileDrops } from "../lib/fileDrop";
 import { attachSmoothScroll } from "../lib/smoothTermScroll";
 import { pathLinkProvider, pathTextAt, resolveOne, showLinkTip, hideLinkTip } from "../lib/termLinks";
@@ -218,6 +219,13 @@ export function TerminalPanes({
     const id = tree.focusedId;
     if (id && agent[id] === "done") setAgent((prev) => ({ ...prev, [id]: "seen" }));
   }, [tree.focusedId, agent]);
+
+  // The same two readings, said out loud for the board (lib/paneInfo): it
+  // lists these panes from an editor tab and has no other way to hear them.
+  const paneIds = panes.map((p) => p.id).join("\0");
+  useEffect(() => {
+    setPaneAgents(paneIds ? paneIds.split("\0") : [], agent, agents);
+  }, [paneIds, agent, agents]);
 
   // app-wide rather than per-pane, and started from here because the panes
   // are what it delivers to; calling it again is a no-op
@@ -500,6 +508,13 @@ function termTheme() {
         : TERM_THEME;
   return { ...base, background: `${base.background}00` };
 }
+
+/** how much of the bottom of a screen the board is handed. A Claude Code
+ *  footer is a rule, its prompt, a rule, one or two rows of statusline, a
+ *  mode line and sometimes a task list under that — a dozen rows on a busy
+ *  day. Which of these rows are the footer is the board's to decide (see
+ *  `footer` in lib/board); this only has to reach past it. */
+const TAIL_ROWS = 14;
 
 function TerminalPane({
   id,
@@ -1000,7 +1015,23 @@ function TerminalPane({
     ptyBus.onExit(id, () => onExit(id));
 
     // the same reading the daemon makes of a title (see titleState)
-    const titles = term.onTitleChange((title) => onAgentRef.current(id, titleState(title)));
+    const titles = term.onTitleChange((title) => {
+      setPaneTitle(id, title);
+      onAgentRef.current(id, titleState(title));
+    });
+    // The bottom of the screen, for the board — the statusline, where an
+    // agent says which checkout and pull request it is on. Read from the
+    // bottom of the buffer rather than the viewport: scrolling back through a
+    // session must not change which ticket it is filed under.
+    const unregister = registerPane(id, cwd, () => {
+      const buf = term.buffer.active;
+      const lines: string[] = [];
+      for (let y = term.rows - 1; y >= 0 && lines.length < TAIL_ROWS; y--) {
+        const text = buf.getLine(buf.baseY + y)?.translateToString(true) ?? "";
+        if (text.trim()) lines.unshift(text);
+      }
+      return lines.join("\n");
+    });
 
     api.ptySpawn(id, resume?.cwd ?? cwd, term.cols || 80, term.rows || 24, resume).then(
       (cold) => {
@@ -1154,6 +1185,7 @@ function TerminalPane({
     return () => {
       unTheme();
       titles.dispose();
+      unregister();
       onAgentRef.current(id, null);
       el.removeEventListener("contextmenu", onMenu);
       el.removeEventListener("focusin", onFocusIn);

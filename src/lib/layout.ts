@@ -539,7 +539,7 @@ export interface LayoutTree {
   focusedId: string | null;
   setFocused: (id: string) => void;
   /** `boot`, when given, is a command typed into the new shell once it's up */
-  newTerminal: (boot?: string) => void;
+  newTerminal: (boot?: string, beside?: { id: string; side: Side }) => string;
   splitFocused: (dir: "row" | "col") => void;
   splitPane: (id: string, side: Side) => void;
   removePane: (id: string) => void;
@@ -642,10 +642,13 @@ export function useLayoutTree(
   const focusedRef = useRef(focusedId);
   focusedRef.current = focusedId;
 
-  const newTerminal = useCallback((boot?: string) => {
+  const newTerminal = useCallback((boot?: string, beside?: { id: string; side: Side }) => {
     const id = crypto.randomUUID();
     if (boot) boots.set(id, boot);
     setRoot((r) => {
+      // seated against a pane the caller named — the board's helper sits
+      // beside the board, not wherever the last terminal happened to be
+      if (beside && hasLeaf(r, beside.id)) return insertAt(r, beside.id, beside.side, { type: "leaf", id });
       const anchorId =
         focusedRef.current && hasLeaf(r, focusedRef.current) && isTerm(focusedRef.current)
           ? focusedRef.current
@@ -655,6 +658,7 @@ export function useLayoutTree(
       return insertAtRoot(r, "down", { type: "leaf", id });
     });
     setFocused(id);
+    return id;
   }, []);
 
   const setSizes = useCallback((path: number[], sizes: number[]) => {

@@ -2275,6 +2275,8 @@ pub(crate) enum Instructions {
     Seed,
     /// the paste format — one note's, and the only pass no memo asks for
     Format,
+    /// the board's reading of one ticket's thread — see `board.rs`
+    Advise,
 }
 
 impl Instructions {
@@ -2284,6 +2286,7 @@ impl Instructions {
             Instructions::Merge => MERGE_SYSTEM,
             Instructions::Seed => SEED_SYSTEM,
             Instructions::Format => crate::notes::FORMAT_SYSTEM,
+            Instructions::Advise => crate::board::ADVISE_SYSTEM,
         }
     }
 
@@ -2295,6 +2298,7 @@ impl Instructions {
             Instructions::Merge => "merge",
             Instructions::Seed => "README seed",
             Instructions::Format => "paste format",
+            Instructions::Advise => "board advice",
         }
     }
 }

@@ -1,3 +1,4 @@
+mod board;
 mod cli;
 mod files;
 mod git;
@@ -236,6 +237,8 @@ pub fn run() {
             linear::linear_teams,
             links::project_links,
             linear::linear_save_description,
+            linear::linear_comment,
+            board::board_advise,
             linear::linear_prompt_file,
             git::git_head_file,
             git::git_index_file,

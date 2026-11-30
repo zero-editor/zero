@@ -303,6 +303,19 @@ pub struct Comment {
     pub author_avatar: Option<String>,
     pub author_initials: Option<String>,
     pub created_at: String,
+    /// Written by whoever holds the token. The board reads a thread for who
+    /// has the ball — a question of yours nobody has answered, or an answer
+    /// you haven't replied to — and a display name is no way to tell "you"
+    /// from a colleague who shares it.
+    pub mine: bool,
+    /// Written by a user at all, rather than by an integration posting as
+    /// itself — which is what the "Linear" above stands in for. An
+    /// integration's comment is never an answer to anything.
+    pub human: bool,
+    /// The comment this one replies to, when it is a reply. Linear's threads
+    /// are one level deep, so a follow-up to a reply has to name the same
+    /// parent the reply did, not the reply.
+    pub parent_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -461,6 +474,22 @@ fn window_filter() -> Value {
 /// promise that it narrows what is already there.
 fn active_cycle_filter() -> Value {
     json!({ "and": [window_filter(), { "cycle": { "isActive": { "eq": true } } }] })
+}
+
+/// Everything unfinished that is assigned to whoever holds the token —
+/// fetched whole, for the same reason the cycle is, and measured the same
+/// way. On a busy team the 150 most recently updated issues are mostly other
+/// people's: one workspace had 16 of the viewer's open tickets in that window
+/// and more than 40 outside it, among them four in review. The board is "what
+/// is on my plate", and it cannot answer that from a list that was only ever
+/// "what moved lately".
+fn mine_filter() -> Value {
+    json!({
+        "and": [
+            { "assignee": { "isMe": { "eq": true } } },
+            { "state": { "type": { "nin": ["completed", "canceled", "duplicate"] } } }
+        ]
+    })
 }
 
 const ISSUE_FIELDS: &str = r#"
@@ -666,16 +695,21 @@ async fn fetch_issues(
     // cycle in full. Aliased rather than two requests so they cannot disagree
     // about what has just moved.
     let query = format!(
-        "query Issues($f: IssueFilter, $c: IssueFilter) {{
+        "query Issues($f: IssueFilter, $c: IssueFilter, $m: IssueFilter) {{
            viewer {{ id }}
            issues(first: 150, filter: $f, orderBy: updatedAt) {{ nodes {{ {ISSUE_FIELDS} }} }}
            cycle: issues(first: 250, filter: $c, orderBy: updatedAt) {{ nodes {{ {ISSUE_FIELDS} }} }}
+           mine: issues(first: 250, filter: $m, orderBy: updatedAt) {{ nodes {{ {ISSUE_FIELDS} }} }}
          }}"
     );
     let data = gql(
         &token,
         &query,
-        json!({ "f": filter(window_filter()), "c": filter(active_cycle_filter()) }),
+        json!({
+            "f": filter(window_filter()),
+            "c": filter(active_cycle_filter()),
+            "m": filter(mine_filter()),
+        }),
     )
     .await?;
     let me = data.pointer("/viewer/id").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -685,7 +719,10 @@ async fn fetch_issues(
             .map(|a| a.iter().map(|n| parse_issue(n, &me)).collect())
             .unwrap_or_default()
     };
-    let mut issues = merge_issues(nodes("/issues/nodes"), nodes("/cycle/nodes"));
+    let mut issues = merge_issues(
+        merge_issues(nodes("/issues/nodes"), nodes("/cycle/nodes")),
+        nodes("/mine/nodes"),
+    );
 
     let r = root.clone();
     let mut owned = std::mem::take(&mut issues);
@@ -745,7 +782,7 @@ pub async fn linear_issue(app: tauri::AppHandle, root: String, id: String) -> Re
            issue(id: $id) {{
              {ISSUE_FIELDS}
              description createdAt
-             comments(first: 50) {{ nodes {{ id body createdAt user {{ displayName avatarUrl initials }} }} }}
+             comments(first: 50) {{ nodes {{ id body createdAt parent {{ id }} user {{ id displayName avatarUrl initials }} }} }}
            }}
          }}"
     );
@@ -784,6 +821,9 @@ pub async fn linear_issue(app: tauri::AppHandle, root: String, id: String) -> Re
                         .and_then(|x| x.as_str())
                         .map(str::to_string),
                     created_at: s(c, "createdAt"),
+                    mine: c.pointer("/user/id").and_then(|x| x.as_str()).is_some_and(|id| id == me),
+                    human: c.pointer("/user/id").is_some_and(|x| x.is_string()),
+                    parent_id: c.pointer("/parent/id").and_then(|x| x.as_str()).map(str::to_string),
                 })
                 .collect()
         })
@@ -849,6 +889,36 @@ pub async fn linear_prompt_file(root: String, name: String, body: String) -> Res
         Ok(path.to_string_lossy().into_owned())
     })
     .await
+}
+
+/// Post a comment — the board's "ask again". The one thing in this module
+/// that speaks for the person rather than reading for them, so it does
+/// exactly what it is handed: this issue, these words, under this thread or
+/// at the top. Nothing calls it but a button with the text on screen.
+#[tauri::command]
+pub async fn linear_comment(
+    app: tauri::AppHandle,
+    root: String,
+    issue_id: String,
+    body: String,
+    parent_id: Option<String>,
+) -> Result<(), String> {
+    let token = read_token(&app, &root)?;
+    let mut input = json!({ "issueId": issue_id, "body": body });
+    if let Some(parent) = parent_id {
+        input["parentId"] = json!(parent);
+    }
+    let data = gql(
+        &token,
+        "mutation Say($input: CommentCreateInput!) { commentCreate(input: $input) { success } }",
+        json!({ "input": input }),
+    )
+    .await?;
+    if data.pointer("/commentCreate/success").and_then(|x| x.as_bool()) == Some(true) {
+        Ok(())
+    } else {
+        Err("Linear did not accept the comment".into())
+    }
 }
 
 #[tauri::command]

@@ -978,3 +978,640 @@ button.li-mark:hover {
   color: var(--accent);
 }
 
+
+/* ─── the board ────────────────────────────────────────────────────────────
+   A list, not a kanban: the columns of a kanban are the states, and with six
+   of them in an editor pane each would be a hundred pixels of truncated
+   titles. Rows keep the title whole and say the state with where they sit.
+
+   Every column but the title is sized by what it holds and sits to the
+   title's right, so the left edge — mark, identifier, title — is one straight
+   line down the whole board whatever a row has to say for itself. */
+
+.board-view {
+  height: 100%;
+  overflow-y: auto;
+  /* the compositing hint every scroller under glass needs */
+  transform: translateZ(0);
+  padding: 14px 18px 40px;
+  font-size: 13px;
+  color: var(--text-dim);
+  container-type: inline-size;
+}
+
+/* A row is read left to right in one glance or it isn't a row, so the list
+   keeps to a measure — and the width a wide pane has left over goes to the
+   side: what to do next, and the row in hand with somewhere to type. */
+.bd-cols {
+  display: flex;
+  align-items: flex-start;
+  gap: 28px;
+}
+
+.bd-main {
+  flex: 1 1 560px;
+  min-width: 0;
+  max-width: 880px;
+}
+
+/* with no row in hand there is no side, and the list may use the room */
+.bd-cols.alone .bd-main {
+  max-width: 1180px;
+}
+
+.bd-side {
+  flex: 1 1 320px;
+  min-width: 280px;
+  max-width: 460px;
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bd-row {
+  cursor: default;
+}
+
+.bd-row.picked,
+.bd-sug.picked {
+  background: var(--bg-raised);
+}
+
+.bd-sug {
+  display: block;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.bd-sug:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.bd-sug.reply,
+.bd-sug.look {
+  color: var(--text);
+}
+
+.bd-card {
+  padding: 4px 8px 0;
+}
+
+.bd-card-head,
+.bd-card-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+}
+
+.bd-card-row.links {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+
+:where(.bd-card) button {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.bd-card-title {
+  margin: 6px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+}
+
+.bd-card-label {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.bd-card-label.error {
+  color: var(--red);
+}
+
+.bd-card-text,
+.bd-card-quote {
+  margin: 4px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.bd-card-quote {
+  padding-left: 10px;
+  box-shadow: inset 2px 0 0 var(--border);
+  color: var(--text);
+}
+
+/* the moves on offer, as one line of words — brightness says which one is
+   in the box, the tooltip says when it is the right one. The line and the
+   reading above it keep their height while empty. */
+.bd-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 18px;
+  margin: 0 0 8px;
+  font-size: 12px;
+}
+
+.bd-card-text {
+  min-height: 6em;
+}
+
+.bd-card-text.wait {
+  color: var(--text-faint);
+}
+
+.bd-card-text.error {
+  color: var(--red);
+}
+
+.bd-say {
+  display: block;
+  width: 100%;
+  margin: 4px 0 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--chip-radius, 6px);
+  background: var(--bg-field);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  resize: vertical;
+  outline: none;
+}
+
+.bd-say:focus {
+  border-color: var(--text-faint);
+}
+
+.bd-btn {
+  padding: 3px 10px;
+  border-radius: var(--chip-radius, 4px);
+  background: var(--bg-raised);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.bd-btn:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
+/* too narrow for two columns: the side goes on top, where "next" is still the
+   first thing read */
+@container (max-width: 900px) {
+  .bd-cols {
+    flex-direction: column-reverse;
+    gap: 6px;
+  }
+  .bd-side {
+    position: static;
+    max-width: none;
+    width: 100%;
+  }
+}
+
+.bd-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px 10px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.bd-gap {
+  flex: 1;
+}
+
+/* the two cuts of the board, told apart the way project tabs are: by
+   brightness, with nothing drawn round either */
+.bd-cut {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text-faint);
+  cursor: pointer;
+}
+
+.bd-cut:hover {
+  color: var(--text-dim);
+}
+
+.bd-cut.on {
+  color: var(--text);
+}
+
+/* a hairline between the one button that does something and the three that
+   only change the cut */
+.bd-rule {
+  width: 1px;
+  height: 10px;
+  background: var(--border);
+}
+
+/* what came back, on a decision someone has already answered */
+.bd-answer {
+  color: var(--text-faint);
+  font-weight: 400;
+}
+
+.bd-row.decision .bd-title {
+  color: var(--text);
+}
+
+.bd-row.decision.answered .bd-title {
+  font-weight: 600;
+}
+
+.bd-hint {
+  margin: 4px 8px 14px;
+  max-width: 52ch;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+.bd-hint.error {
+  color: var(--red);
+}
+
+.bd-group {
+  margin-bottom: 16px;
+}
+
+.bd-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bd-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.bd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+}
+
+.bd-row:hover {
+  background: var(--bg-hover);
+}
+
+/* :where, so this reset weighs nothing and each button's own rule below can
+   restate a font or a colour without having to out-shout it */
+:where(.bd-row) button {
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:where(.bd-row) button:disabled {
+  cursor: default;
+}
+
+/* the mark's box is the same whichever mark is in it, so a row that starts
+   working doesn't move its own identifier */
+.bd-mark {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  height: 10px;
+}
+
+.bd-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+/* an agent that finished and hasn't been looked at: the one loud thing here */
+.bd-dot.fresh {
+  background: var(--text);
+  box-shadow: 0 0 5px rgba(255, 255, 255, 0.45);
+}
+
+/* finished and seen: still waiting on you, said quietly */
+.bd-dot.seen {
+  box-shadow: inset 0 0 0 1.2px var(--text-dim);
+}
+
+/* no session: Linear's own colour for the state it is in */
+.bd-dot.state {
+  width: 5px;
+  height: 5px;
+  opacity: 0.7;
+}
+
+.bd-id {
+  flex: none;
+  width: 68px;
+  padding: 0;
+  text-align: left;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.bd-id:not(:disabled):hover {
+  color: var(--text);
+}
+
+.bd-title {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.bd-row.you .bd-title,
+.bd-row.running .bd-title {
+  color: var(--text);
+}
+
+.bd-row.unread .bd-title {
+  font-weight: 600;
+}
+
+.bd-project,
+.bd-note,
+.bd-pr,
+.bd-who {
+  flex: none;
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.bd-note {
+  max-width: 260px;
+}
+
+/* cut by theme, the status is a word on the row instead of a heading over it,
+   and the two that are yours to act on are the two that are lit */
+.bd-status {
+  flex: none;
+  width: 64px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.bd-status.you,
+.bd-status.running {
+  color: var(--text);
+}
+
+/* what the check found: the board is wrong here, said in the board's own
+   colour for wrong */
+.bd-status.conflict,
+.bd-status.owner,
+.bd-status.settled {
+  color: var(--yellow);
+}
+
+.bd-status.missing {
+  color: var(--text);
+}
+
+.bd-row.finding .bd-title {
+  color: var(--text);
+}
+
+/* the two verbs sit over the source and date they replace while the pointer
+   is on the row, the way the Issues panel's run button sits over the avatar —
+   so they take no column of their own and the dates end on the same line as
+   every other row's */
+.bd-row.finding {
+  position: relative;
+}
+
+.bd-fix {
+  position: absolute;
+  right: 8px;
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.bd-row.finding:hover .bd-fix {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.bd-clear-2 {
+  margin-left: 12px;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.bd-row.finding:hover .bd-project {
+  visibility: hidden;
+}
+
+.bd-status.blocked {
+  color: var(--red);
+}
+
+.bd-status.waiting {
+  color: var(--yellow);
+}
+
+.bd-row.blocked .bd-note {
+  color: var(--red);
+}
+
+.bd-row.waiting .bd-note {
+  color: var(--yellow);
+}
+
+/* an answer you haven't replied to — the one note that is news */
+.bd-note.answered {
+  color: var(--text);
+}
+
+.bd-pr {
+  padding: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.bd-pr span {
+  font-family: var(--font-ui);
+  color: var(--text-faint);
+}
+
+.bd-pr:hover {
+  color: var(--text);
+}
+
+.bd-pr.conflict span {
+  color: var(--red);
+}
+
+.bd-pr.merged span {
+  color: var(--green);
+}
+
+.bd-who {
+  display: flex;
+  gap: 10px;
+}
+
+.bd-pane {
+  padding: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.bd-pane.working,
+.bd-pane.done {
+  color: var(--text);
+}
+
+.bd-pane:hover {
+  text-decoration: underline;
+}
+
+/* the start button keeps its square whether or not it is showing, so the
+   columns to its left end on the same line on every ready row */
+.bd-play {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 4px;
+  color: var(--text-faint);
+  opacity: 0;
+}
+
+.bd-row:hover .bd-play,
+.bd-play:focus-visible {
+  opacity: 1;
+}
+
+.bd-play:hover {
+  color: var(--accent);
+}
+
+/* An editor pane beside a grid of terminals is often narrow. The project is
+   the first thing a row can do without — it is one click away, and the board
+   can be cut by it — then the label's detail. The title never gives way. */
+@container (max-width: 640px) {
+  .bd-project {
+    display: none;
+  }
+  .bd-note {
+    max-width: 140px;
+  }
+}
+
+@container (max-width: 440px) {
+  .bd-note,
+  .bd-pr span {
+    display: none;
+  }
+}
+
+.bd-clear {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* ─── the triage queue ─────────────────────────────────────────────────────
+   A row per proposed move. The two verbs sit at the row's end and take their
+   space whether or not they are lit, so approving down a column is the
+   pointer staying still. A line that has been dealt with dims where it is
+   rather than vanishing: the queue should look worked through, not shorter. */
+
+.bd-sum b {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bd-acts {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  width: 104px;
+  font-size: 11px;
+}
+
+.bd-act .bd-title {
+  color: var(--text);
+}
+
+.bd-act:not(.proposed) .bd-title,
+.bd-act:not(.proposed) .bd-id {
+  color: var(--text-faint);
+}
+
+.bd-act.open > .bd-row {
+  background: var(--bg-raised);
+}
+
+.bd-act-body {
+  padding: 6px 8px 10px 96px;
+}
+
+.bd-act-body .bd-card-text {
+  min-height: 0;
+  margin-top: 0;
+}
+
+.bd-hint .bd-cut {
+  font-size: inherit;
+}

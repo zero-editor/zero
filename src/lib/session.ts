@@ -183,6 +183,8 @@ function validViews(v: unknown): View[] {
     if (view.kind === "memo") return typeof view.id === "string";
     if (view.kind === "issue")
       return typeof view.id === "string" && typeof view.identifier === "string";
+    // the board holds nothing of its own — the key is all there is to it
+    if (view.kind === "board") return true;
     return false;
   });
 }
@@ -485,6 +487,12 @@ export function claimedPaneIds(): string[] | null {
 /** Read once, at mount. Workspaces are keyed by root, so this never goes stale. */
 export function projectSession(root: string): Partial<ProjectSession> {
   return current.byProject[root] ?? {};
+}
+
+/** The other folders a project holds, beside its root — for a reader that
+ *  has the root and nothing else, which is every document view. */
+export function projectFolders(root: string): string[] {
+  return current.projects.find((p) => p.root === root)?.folders ?? [];
 }
 
 export function saveProjects(projects: Project[], activeIdx: number) {

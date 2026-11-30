@@ -266,6 +266,12 @@ export interface LinearComment {
   authorAvatar: string | null;
   authorInitials: string | null;
   createdAt: string;
+  /** written by whoever holds the token */
+  mine: boolean;
+  /** written by a user, rather than by an integration posting as itself */
+  human: boolean;
+  /** the comment it replies to, when it is a reply */
+  parentId: string | null;
 }
 
 export interface LinearIssueDetail extends LinearIssue {
@@ -308,6 +314,11 @@ export const api = {
   linearTeams: (root: string) => invoke<string[]>("linear_teams", { root }),
   linearIssue: (root: string, id: string) =>
     invoke<LinearIssueDetail>("linear_issue", { root, id }),
+  /** post a comment as the token's owner — under `parentId`'s thread when given */
+  linearComment: (root: string, issueId: string, body: string, parentId: string | null) =>
+    invoke<void>("linear_comment", { root, issueId, body, parentId }),
+  /** Haiku's reading of one ticket's thread, as the JSON text it answered with */
+  boardAdvise: (root: string, id: string) => invoke<string>("board_advise", { root, id }),
   linearSaveDescription: (root: string, id: string, description: string) =>
     invoke<void>("linear_save_description", { root, id, description }),
   /** park a run button's prompt in `.zero/prompts/<name>.txt` and say where —

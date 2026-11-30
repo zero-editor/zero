@@ -304,3 +304,48 @@ export function useAgentSessions(root: string, saved: Record<string, AgentResume
   }, [root, live]);
   return recipes;
 }
+
+export interface AgentRow {
+  agent: Agent;
+  /** where its conversation lives — a ticket's worktree, when the agent was
+   *  started in one. Null when the daemon couldn't name the conversation. */
+  cwd: string | null;
+  /** the daemon's own reading, latched the way the strip's is. The board
+   *  falls back on it for a pane whose lamp has nothing to go on yet: one
+   *  reattached while its agent sat idle has been sent no title since. */
+  working: boolean;
+}
+
+const sameRows = (a: Record<string, AgentRow>, b: Record<string, AgentRow>) => {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (k) => b[k] && a[k].agent === b[k].agent && a[k].cwd === b[k].cwd && a[k].working === b[k].working
+    )
+  );
+};
+
+/** Every pane holding an agent, by pty id, for a reader that wants the agent
+ *  whatever kind it is — the board. Off the same shared poll as the rest. */
+export function useAgentRows(on: boolean): Record<string, AgentRow> {
+  const [rows, setRows] = useState<Record<string, AgentRow>>({});
+  useEffect(() => {
+    if (!on) return;
+    const held: Record<string, number> = {};
+    return subscribe((stats) => {
+      const now = Date.now();
+      const next: Record<string, AgentRow> = {};
+      for (const s of stats) {
+        const agent = agentOf(s);
+        if (!s.id || !agent || !s.running) continue;
+        if (isWorking(s)) held[s.id] = now;
+        else if (!(held[s.id] && now - held[s.id] < WORKING_HOLD_MS)) delete held[s.id];
+        next[s.id] = { agent, cwd: s.resume?.cwd ?? null, working: !!held[s.id] };
+      }
+      for (const id of Object.keys(held)) if (!next[id]) delete held[id];
+      setRows((prev) => (sameRows(prev, next) ? prev : next));
+    });
+  }, [on]);
+  return rows;
+}
