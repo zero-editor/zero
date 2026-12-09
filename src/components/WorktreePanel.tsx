@@ -384,10 +384,10 @@ export function WorktreePanel({
         <button
           className={`wt-pull-all ${pulling ? "busy" : ""}`}
           disabled={pulling !== null || busy !== null}
-          title={`pull ${behind.length} folders that are behind upstream`}
+          title={`pull all ${behind.length} folders that are behind upstream`}
           onClick={pullAll}
         >
-          {pulling ? `pulling ${pulling.done + 1}/${pulling.total}…` : `↓ pull all ${behind.length}`}
+          {pulling ? `${pulling.done + 1}/${pulling.total}…` : `↓${behind.reduce((n, wt) => n + wt.behind, 0)}`}
         </button>
       )}
       {worktrees.map((wt) => {
