@@ -110,6 +110,30 @@
   color: var(--text-faint);
 }
 
+/* The rows' ↓N, for all of them at once — only when more than one folder is
+   behind, since with one the row's own button is the same click. Set in the
+   same quiet mono as ↓N so it reads as their sum, not a new kind of thing. */
+.wt-pull-all {
+  align-self: flex-end;
+  margin: 4px 10px 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  transition: color 0.12s, background 0.12s;
+}
+
+.wt-pull-all:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.wt-pull-all.busy {
+  color: var(--text-faint);
+  cursor: default;
+}
+
 .wt-delete {
   position: absolute;
   right: 6px;

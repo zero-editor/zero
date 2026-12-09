@@ -177,6 +177,33 @@ export function WorktreePanel({
   // the sweep that follows sees HEAD move and tells the file tree which
   // folders to read again — the pull itself has nothing to say on success
   const pull = (wt: WtState) => run(`pull:${wt.path}`, () => api.gitPull(wt.path));
+  // Every behind row at once, one after another rather than in parallel:
+  // worktrees of one repository share its .git, and two pulls fetching into
+  // it together fight over the same ref locks. A failure doesn't stop the
+  // rest — each folder's pull is its own business — and the notice names
+  // the ones that didn't land.
+  const behind = worktrees.filter((wt) => wt.behind > 0);
+  const [pulling, setPulling] = useState<{ done: number; total: number } | null>(null);
+  const pullAll = async () => {
+    if (pulling || busy || behind.length === 0) return;
+    const list = behind;
+    setNotice(null);
+    const failures: string[] = [];
+    try {
+      for (let i = 0; i < list.length; i++) {
+        setPulling({ done: i, total: list.length });
+        try {
+          await api.gitPull(list[i].path);
+        } catch (e) {
+          failures.push(`${baseName(list[i].path)}: ${String(e).split("\n")[0]}`);
+        }
+      }
+    } finally {
+      setPulling(null);
+      pokeGit();
+    }
+    if (failures.length) setNotice(`pull failed — ${failures.join("; ")}`);
+  };
   const unstage = (wt: WtState, paths: string[]) =>
     run(`unstage:${wt.path}`, () => api.gitUnstage(wt.path, paths));
 
@@ -353,6 +380,16 @@ export function WorktreePanel({
 
   return (
     <div className="wt-panel">
+      {(behind.length > 1 || pulling) && (
+        <button
+          className={`wt-pull-all ${pulling ? "busy" : ""}`}
+          disabled={pulling !== null || busy !== null}
+          title={`pull ${behind.length} folders that are behind upstream`}
+          onClick={pullAll}
+        >
+          {pulling ? `pulling ${pulling.done + 1}/${pulling.total}…` : `↓ pull all ${behind.length}`}
+        </button>
+      )}
       {worktrees.map((wt) => {
         const staged = wt.changes.filter((c) => c.staged);
         const unstaged = wt.changes.filter((c) => !c.staged);
@@ -411,8 +448,8 @@ export function WorktreePanel({
               {wt.behind > 0 && (
                 <button
                   className={`wt-behind ${busy === `pull:${wt.path}` ? "busy" : ""}`}
+                  disabled={busy === `pull:${wt.path}` || pulling !== null}
                   title={`${wt.behind} commit${wt.behind === 1 ? "" : "s"} behind upstream — pull`}
-                  disabled={busy === `pull:${wt.path}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     pull(wt);
